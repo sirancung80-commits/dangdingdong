@@ -24,10 +24,10 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.util.DisplayMetrics
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -45,7 +45,7 @@ class FloatingScreenshotService : Service() {
     }
 
     private lateinit var windowManager: WindowManager
-    private var floatingButton: TextView? = null
+    private var floatingBall: View? = null
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
@@ -75,7 +75,7 @@ class FloatingScreenshotService : Service() {
 
         setupScreenMetrics()
         setupMediaProjection(resultCode, resultData)
-        setupFloatingButton()
+        setupFloatingBall()
 
         return START_NOT_STICKY
     }
@@ -93,7 +93,7 @@ class FloatingScreenshotService : Service() {
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Floating Screenshot Aktif")
-            .setContentText("Ketuk tombol mengambang untuk mengambil screenshot")
+            .setContentText("Ketuk bola kecil mengambang untuk screenshot")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setOngoing(true)
             .build()
@@ -134,47 +134,10 @@ class FloatingScreenshotService : Service() {
             2
         )
 
+        // Kosongkan buffer lama saat idle agar frame bersih siap ditangkap kapan saja
         imageReader?.setOnImageAvailableListener({ reader ->
-            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             if (!isCapturing) {
-                image.close()
-                return@setOnImageAvailableListener
-            }
-
-            isCapturing = false
-            try {
-                val plane = image.planes[0]
-                val buffer = plane.buffer
-                val pixelStride = plane.pixelStride
-                val rowStride = plane.rowStride
-                val rowPadding = rowStride - pixelStride * screenWidth
-
-                val paddedBitmap = Bitmap.createBitmap(
-                    screenWidth + rowPadding / pixelStride,
-                    screenHeight,
-                    Bitmap.Config.ARGB_8888
-                )
-                paddedBitmap.copyPixelsFromBuffer(buffer)
-                image.close()
-
-                val cleanBitmap = Bitmap.createBitmap(paddedBitmap, 0, 0, screenWidth, screenHeight)
-                if (paddedBitmap != cleanBitmap) {
-                    paddedBitmap.recycle()
-                }
-
-                saveBitmapToGallery(cleanBitmap)
-                cleanBitmap.recycle()
-
-                mainHandler.post {
-                    floatingButton?.visibility = View.VISIBLE
-                    Toast.makeText(this, "Screenshot tersimpan!", Toast.LENGTH_SHORT).show()
-                }
-            } catch (e: Exception) {
-                image.close()
-                mainHandler.post {
-                    floatingButton?.visibility = View.VISIBLE
-                    Toast.makeText(this, "Gagal menyimpan: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
+                reader.acquireLatestImage()?.close()
             }
         }, mainHandler)
 
@@ -190,23 +153,26 @@ class FloatingScreenshotService : Service() {
         )
     }
 
-    private fun setupFloatingButton() {
-        if (floatingButton != null) return
+    private fun setupFloatingBall() {
+        if (floatingBall != null) return
 
-        val sizePx = (56 * resources.displayMetrics.density).toInt()
-        val background = GradientDrawable().apply {
+        val density = resources.displayMetrics.density
+        val ballSizePx = (36 * density).toInt()
+
+        val ballDrawable = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                Color.parseColor("#E638BDF8"),
+                Color.parseColor("#CC0284C7")
+            )
+        ).apply {
             shape = GradientDrawable.OVAL
-            setColor(Color.parseColor("#CC1E1E1E"))
-            setStroke(4, Color.WHITE)
+            setStroke((2 * density).toInt(), Color.parseColor("#E6FFFFFF"))
         }
 
-        val button = TextView(this).apply {
-            text = "📷"
-            textSize = 22f
-            gravity = Gravity.CENTER
-            this.background = background
-            width = sizePx
-            height = sizePx
+        val ballView = View(this).apply {
+            background = ballDrawable
+            elevation = 6 * density
         }
 
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -217,15 +183,15 @@ class FloatingScreenshotService : Service() {
         }
 
         val params = WindowManager.LayoutParams(
-            sizePx,
-            sizePx,
+            ballSizePx,
+            ballSizePx,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 50
-            y = 300
+            x = 24
+            y = 320
         }
 
         var initialX = 0
@@ -233,7 +199,7 @@ class FloatingScreenshotService : Service() {
         var initialTouchX = 0f
         var initialTouchY = 0f
 
-        button.setOnTouchListener { _, event ->
+        ballView.setOnTouchListener { view, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = params.x
@@ -245,13 +211,13 @@ class FloatingScreenshotService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     params.x = initialX + (event.rawX - initialTouchX).toInt()
                     params.y = initialY + (event.rawY - initialTouchY).toInt()
-                    windowManager.updateViewLayout(button, params)
+                    windowManager.updateViewLayout(view, params)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     val diffX = abs(event.rawX - initialTouchX)
                     val diffY = abs(event.rawY - initialTouchY)
-                    if (diffX < 15 && diffY < 15) {
+                    if (diffX < 25 && diffY < 25) {
                         triggerScreenshot()
                     }
                     true
@@ -260,26 +226,70 @@ class FloatingScreenshotService : Service() {
             }
         }
 
-        floatingButton = button
-        windowManager.addView(button, params)
+        floatingBall = ballView
+        windowManager.addView(ballView, params)
     }
 
     private fun triggerScreenshot() {
         if (isCapturing) return
-        floatingButton?.visibility = View.INVISIBLE
+        isCapturing = true
 
-        // Beri jeda 150ms agar tombol hilang dari layar sebelum ditangkap
-        mainHandler.postDelayed({
-            isCapturing = true
-        }, 150)
+        floatingBall?.apply {
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            alpha = 0f
+            visibility = View.INVISIBLE
+        }
 
-        // Pengaman jika tidak ada frame baru dalam 800ms
         mainHandler.postDelayed({
-            if (isCapturing) {
-                isCapturing = false
-                floatingButton?.visibility = View.VISIBLE
+            captureLatestFrame()
+        }, 120)
+    }
+
+    private fun captureLatestFrame() {
+        try {
+            val image = imageReader?.acquireLatestImage()
+            if (image == null) {
+                restoreBall()
+                Toast.makeText(this, "Coba ketuk sekali lagi", Toast.LENGTH_SHORT).show()
+                return
             }
-        }, 800)
+
+            val plane = image.planes[0]
+            val buffer = plane.buffer
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            val rowPadding = rowStride - pixelStride * screenWidth
+
+            val paddedBitmap = Bitmap.createBitmap(
+                screenWidth + rowPadding / pixelStride,
+                screenHeight,
+                Bitmap.Config.ARGB_8888
+            )
+            paddedBitmap.copyPixelsFromBuffer(buffer)
+            image.close()
+
+            val cleanBitmap = Bitmap.createBitmap(paddedBitmap, 0, 0, screenWidth, screenHeight)
+            if (paddedBitmap != cleanBitmap) {
+                paddedBitmap.recycle()
+            }
+
+            saveBitmapToGallery(cleanBitmap)
+            cleanBitmap.recycle()
+
+            restoreBall()
+            Toast.makeText(this, "Screenshot tersimpan!", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            restoreBall()
+            Toast.makeText(this, "Gagal: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun restoreBall() {
+        floatingBall?.apply {
+            alpha = 1f
+            visibility = View.VISIBLE
+        }
+        isCapturing = false
     }
 
     private fun saveBitmapToGallery(bitmap: Bitmap) {
@@ -306,7 +316,7 @@ class FloatingScreenshotService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        floatingButton?.let {
+        floatingBall?.let {
             if (it.isAttachedToWindow) windowManager.removeView(it)
         }
         virtualDisplay?.release()
