@@ -9,6 +9,8 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
@@ -32,10 +34,13 @@ class MainActivity : AppCompatActivity() {
                 putExtra(FloatingScreenshotService.EXTRA_RESULT_DATA, result.data)
             }
             ContextCompat.startForegroundService(this, serviceIntent)
-            Toast.makeText(this, "Tombol mengambang aktif!", Toast.LENGTH_SHORT).show()
-            moveTaskToBack(true)
+            Toast.makeText(this, "Bola mengambang aktif!", Toast.LENGTH_SHORT).show()
+
+            Handler(Looper.getMainLooper()).postDelayed({
+                moveTaskToBack(true)
+            }, 600)
         } else {
-            Toast.makeText(this, "Izin rekam layar ditolak", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Izin rekam layar dibatalkan", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -60,16 +65,23 @@ class MainActivity : AppCompatActivity() {
             text = "Floating Screenshot"
             textSize = 22f
             gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 16)
+        }
+
+        val hint = TextView(this).apply {
+            text = "Catatan: Saat muncul pilihan rekam layar, pilih 'Seluruh layar' agar bola tidak mati otomatis."
+            textSize = 14f
+            gravity = Gravity.CENTER
             setPadding(0, 0, 0, 32)
         }
 
         val btnStart = Button(this).apply {
-            text = "Aktifkan Tombol Mengambang"
+            text = "Aktifkan Bola Mengambang"
             setOnClickListener { checkPermissionsAndStart() }
         }
 
         val btnStop = Button(this).apply {
-            text = "Matikan Tombol Mengambang"
+            text = "Matikan Bola Mengambang"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, FloatingScreenshotService::class.java))
                 Toast.makeText(this@MainActivity, "Layanan dimatikan", Toast.LENGTH_SHORT).show()
@@ -77,6 +89,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         layout.addView(title)
+        layout.addView(hint)
         layout.addView(btnStart)
         layout.addView(btnStop)
         setContentView(layout)
@@ -84,7 +97,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun checkPermissionsAndStart() {
         if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Izinkan tampil di atas aplikasi lain", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Aktifkan izin 'Tampil di atas aplikasi lain'", Toast.LENGTH_LONG).show()
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:$packageName")
